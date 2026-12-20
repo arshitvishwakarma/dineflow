@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>DineFlow – Login</title>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;600&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+    <div class="wrap narrow">
+        <div class="bar"><a class="logo" href="index.html">DineFlow</a></div>
+        <div class="card">
+            <h2 id="h">Welcome back</h2>
+            <div class="seg"><button id="tl">Login</button><button id="ts">Sign up</button></div>
+            <div id="sf" class="hide"><input id="sn" placeholder="Cafe / Canteen name"
+                    autocomplete="organization"><input id="so" placeholder="Owner name" autocomplete="name"><input
+                    id="sp" type="tel" placeholder="Phone number" autocomplete="tel"><input id="sc" placeholder="City">
+            </div>
+            <input id="em" type="email" placeholder="Gmail address (name@gmail.com)" autocomplete="email">
+            <input id="pw" type="password" placeholder="Password" autocomplete="current-password">
+            <label class="hint" style="display:flex;gap:6px;align-items:center"><input id="sh" type="checkbox"
+                    style="width:auto;margin:0"> Show password</label>
+            <p class="hint" id="ph"></p>
+            <button id="go" class="acc big" style="width:100%;margin-top:6px">Login</button>
+            <p style="text-align:center"><a href="#" id="fg">Forgot password?</a></p>
+        </div>
+    </div>
+    <script type="module">
+        import { auth, db, au, fs } from "./js/firebase.js"; import { $, toast } from "./js/common.js";
+        let mode = new URLSearchParams(location.search).get("m") == "signup" ? "signup" : "login", busy = false;
+        const GMAIL = /^[^\s@]+@gmail\.com$/i;
+        const need = p => { const m = []; if (p.length < 8) m.push("8+ characters"); if (!/[a-z]/.test(p)) m.push("a lowercase letter"); if (!/[A-Z]/.test(p)) m.push("an uppercase letter"); if (!/\d/.test(p)) m.push("a number"); if (!/[^A-Za-z0-9]/.test(p)) m.push("a special character (@ # ! $ %)"); return m };
+        function hint() { const s = mode == "signup"; $("#ph").classList.toggle("hide", !s); if (!s) return; const m = need($("#pw").value); $("#ph").textContent = m.length ? "Password needs: " + m.join(", ") : "Strong password ✓" }
+        function show() {
+            const s = mode == "signup"; $("#h").textContent = s ? "Create your cafe" : "Welcome back"; $("#sf").classList.toggle("hide", !s); $("#fg").classList.toggle("hide", s);
+            $("#go").textContent = s ? "Create account" : "Login"; $("#tl").classList.toggle("on", !s); $("#ts").classList.toggle("on", s); $("#pw").autocomplete = s ? "new-password" : "current-password"; hint()
+        }
+        $("#tl").onclick = () => { mode = "login"; show() }; $("#ts").onclick = () => { mode = "signup"; show() }; $("#pw").oninput = hint;
+        $("#sh").onchange = e => $("#pw").type = e.target.checked ? "text" : "password"; show();
+        au.onAuthStateChanged(auth, u => { if (u && !busy) location.href = "admin.html" });
+        $("#go").onclick = async () => {
+            const em = $("#em").value.trim().toLowerCase(), pw = $("#pw").value;
+            if (!GMAIL.test(em)) return toast("Only Gmail addresses (name@gmail.com) are allowed");
+            busy = true;
+            try {
+                if (mode == "signup") {
+                    const n = $("#sn").value.trim(); if (!n) { busy = false; return toast("Enter your cafe name") }
+                    if (need(pw).length) { busy = false; return toast("Password needs: " + need(pw).join(", ")) }
+                    const c = await au.createUserWithEmailAndPassword(auth, em, pw);
+                    await fs.setDoc(fs.doc(db, "cafes", c.user.uid), { name: n, owner: $("#so").value.trim(), phone: $("#sp").value.trim(), city: $("#sc").value.trim(), email: em, open: true, pub: false, createdAt: fs.serverTimestamp() });
+                } else await au.signInWithEmailAndPassword(auth, em, pw);
+                location.href = "admin.html";
+            } catch (e) { busy = false; toast({ "auth/invalid-credential": "Incorrect email or password", "auth/email-already-in-use": "This email is already registered", "auth/weak-password": "Password is too weak", "auth/password-does-not-meet-requirements": "Password does not meet the requirements", "auth/too-many-requests": "Too many attempts. Please try again later" }[e.code] || e.code) }
+        };
+        $("#fg").onclick = async e => {
+            e.preventDefault(); const em = $("#em").value.trim().toLowerCase(); if (!GMAIL.test(em)) return toast("Enter your Gmail address first");
+            try { await au.sendPasswordResetEmail(auth, em); toast("Password reset link sent to your email") } catch (x) { toast(x.code) }
+        };
+    </script>
+</body>
+
+</html>

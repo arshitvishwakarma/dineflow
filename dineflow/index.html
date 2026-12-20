@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>DineFlow</title>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;600&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="land">
+    <div class="rows" id="rows"></div>
+    <div class="shade"></div>
+    <div class="center"><span class="logo">DineFlow</span>
+        <div class="row"><a class="btn acc big" href="auth.html?m=login">Login</a><a class="btn big"
+                href="auth.html?m=signup">Sign up</a></div>
+    </div>
+    <script type="module">
+        // Aapki photos: images/hero/1.jpg, 2.jpg ... 20.jpg (.jpeg .png .webp bhi chalega). Jitni hongi utni dikhengi.
+        // Photo na ho to sundar warm rang wale tiles dikhte hain.
+        const EXT = ["jpg", "jpeg", "png", "webp"], rows = document.getElementById("rows");
+        function render(pics) {
+            const n = Math.max(10, pics.length);
+            const tile = (o, k) => pics.length ? `<div class="t"><img src="${pics[(k + o) % pics.length]}" alt="" decoding="async"></div>` : `<div class="t" style="background:linear-gradient(135deg,hsl(${18 + ((k + o) * 19) % 34},52%,30%),hsl(${28 + ((k + o) * 11) % 30},58%,15%))"></div>`;
+            const row = o => { const t = Array.from({ length: n }, (_, k) => tile(o, k)).join(""); return t + t };
+            rows.innerHTML = [0, 3, 6].map((o, k) => `<div class="rw ${k == 1 ? "b" : ""}">${row(o)}</div>`).join("")
+        }
+        render([]);
+        const probe = base => new Promise(res => { let i = 0; const im = new Image(); const next = () => i >= EXT.length ? res(null) : (im.src = base + "." + EXT[i++]); im.onload = () => res(im.src); im.onerror = next; next() });
+        const found = (await Promise.all(Array.from({ length: 20 }, (_, k) => probe(`images/hero/${k + 1}`)))).filter(Boolean);
+        if (found.length) render(found);
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Menu</title>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;600&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    .vd {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid #5cb85c;
+      border-radius: 3px;
+      position: relative;
+      vertical-align: -2px;
+      margin-right: 6px
+    }
+
+    .vd::after {
+      content: "";
+      position: absolute;
+      inset: 2px;
+      border-radius: 50%;
+      background: #5cb85c
+    }
+
+    .vd.nv {
+      border-color: #e5534b
+    }
+
+    .vd.nv::after {
+      background: #e5534b
+    }
+
+    .chips {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 6px;
+      margin: 6px 0
+    }
+
+    .chip {
+      flex: none;
+      padding: 6px 14px;
+      border-radius: 99px
+    }
+
+    .cat {
+      margin: 14px 2px 4px;
+      color: var(--acc);
+      font-size: 1rem
+    }
+
+    .stars {
+      display: flex;
+      gap: 4px;
+      margin: 8px 0
+    }
+
+    .stars button {
+      font-size: 1.6rem;
+      padding: 2px 8px;
+      background: transparent;
+      border: 0;
+      color: var(--line)
+    }
+
+    .stars button.on {
+      background: transparent !important;
+      color: var(--acc) !important
+    }
+
+    textarea {
+      font: inherit;
+      width: 100%;
+      padding: 11px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: #100d0c;
+      color: var(--tx);
+      margin: 5px 0;
+      min-height: 70px
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap wide" id="app">
+    <p class="mut">Loading…</p>
+  </div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script type="module">
+    import { db, fs } from "./js/firebase.js"; import { $, esc, toast, pic } from "./js/common.js";
+    const cid = new URLSearchParams(location.search).get("c"), A = $("#app"), KEY = "dineflow_" + cid;
+    const ST = { awaiting: "Waiting for payment confirmation", rejected: "Payment not found", new: "Received", preparing: "Preparing", ready: "Ready, collect at counter", done: "Completed" };
+    let pm = "upi", C = null, M = [], cart = {}, view = "menu", name = "", unsub = null, q = "", fv = "all", fc = "all", ORD = {}, rt = 0, fbText = "";
+    const mine = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]") } catch (e) { return [] } };
+    const total = () => M.reduce((a, m) => a + (cart[m.id] || 0) * m.p, 0), count = () => Object.values(cart).reduce((a, b) => a + b, 0);
+    const payOn = () => C.payFirst && (C.upi || C.qrimg);
+    const odoc = id => fs.doc(db, "cafes", cid, "orders", id), isV = m => m.veg !== false, cat = m => m.cat || "Menu";
+    const vd = m => `<span class="vd ${isV(m) ? "" : "nv"}" title="${isV(m) ? "Veg" : "Non-veg"}"></span>`;
+    const hero = () => `<div class="bar"><a class="logo" href="index.html">DineFlow</a><button data-a="list">My orders (${mine().length})</button></div><div class="ch"><div class="stk">Fresh<br>&amp; Hot<br>★</div>${C.city ? `<span class="pill">📍 ${esc(C.city)}</span>` : ""}<h1>${esc(C.name)}</h1><p>${C.open ? "● Open · order now" : "● Currently closed"}</p></div>`;
+    function ding() {
+      try { navigator.vibrate && navigator.vibrate([300, 150, 300, 150, 300]) } catch (e) { }
+      try { const a = new AudioContext();[0, .25, .5].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = .2; o.start(a.currentTime + t); o.stop(a.currentTime + t + .15) }); setTimeout(() => a.close(), 1200) } catch (e) { }
+      document.title = "✅ Order ready!"; toast("Your order is ready! Collect it at the counter")
+    }
+    try {
+      const s = await fs.getDoc(fs.doc(db, "cafes", cid)); if (!s.exists() || !s.data().pub) throw 0; C = s.data(); document.title = C.name;
+      fs.onSnapshot(fs.collection(db, "cafes", cid, "menu"), r => { M = r.docs.map(d => ({ id: d.id, ...d.data() })).filter(m => m.on).sort((a, b) => a.n.localeCompare(b.n)); if (view == "menu") { if (!$("#list")) menuView(); else { drawList(); drawCart() } } });
+    } catch (e) { A.innerHTML = '<div class="card"><h2>Menu not found</h2><p class="mut">This cafe is not live yet, or the QR code is wrong.</p></div>' }
+    function menuView() {
+      view = "menu"; if (unsub) unsub();
+      A.innerHTML = hero() + (C.open ? "" : '<div class="card" style="border-color:var(--bad)">This cafe is not taking orders right now.</div>') + `<input id="q" type="search" placeholder="Search dishes…" value="${esc(q)}"><div class="chips" id="vc"></div><div class="chips" id="cc"></div><div id="list"></div><div id="cartbox"></div>`;
+      drawList(); drawCart()
+    }
+    function drawList() {
+      const cats = [...new Set(M.map(cat))].sort(); if (fc != "all" && !cats.includes(fc)) fc = "all";
+      $("#vc").innerHTML = [["all", "All"], ["veg", "Veg"], ["nonveg", "Non-veg"]].map(x => `<button class="chip ${fv == x[0] ? "on" : ""}" data-vf="${x[0]}">${x[1]}</button>`).join("");
+      $("#cc").innerHTML = cats.length > 1 ? ['all', ...cats].map(c => `<button class="chip ${fc == c ? "on" : ""}" data-cf="${esc(c)}">${c == "all" ? "All categories" : esc(c)}</button>`).join("") : "";
+      const t = q.trim().toLowerCase(), f = M.filter(m => (fv == "all" || (fv == "veg" && isV(m)) || (fv == "nonveg" && !isV(m))) && (fc == "all" || cat(m) == fc) && (!t || m.n.toLowerCase().includes(t)));
+      const g = {}; f.forEach(m => (g[cat(m)] = g[cat(m)] || []).push(m));
+      $("#list").innerHTML = f.length ? Object.keys(g).sort().map(c => `<h3 class="cat">${esc(c)}</h3><div class="card g">${g[c].map(m => `<div class="it">${pic(m.n)}<div class="f"><b>${vd(m)}${esc(m.n)}</b><br><span class="mut">₹${m.p}</span></div><div class="q"><button data-m="${m.id}">−</button><span>${cart[m.id] || 0}</span><button class="acc" data-p="${m.id}">+</button></div></div>`).join("")}</div>`).join("") : `<div class="card mut">${M.length ? "No dishes match your search." : "The menu is empty right now."}</div>`
+    }
+    function drawCart() { $("#cartbox").innerHTML = count() ? `<input id="nm" placeholder="Your name (optional)" value="${esc(name)}">${C.upi ? `<div class="chips"><button class="chip ${pm == "upi" ? "on" : ""}" data-pm="upi">Pay online (UPI)</button><button class="chip ${pm == "cash" ? "on" : ""}" data-pm="cash">Pay at counter</button></div>` : ""}<div class="cbar"><span>${count()} items · ₹${total()}</span><button data-a="place">${payOn() ? "Pay ₹" + total() : "Place order"}</button></div>` : "" }
+    function reorder(o) {
+      const nc = {}; let miss = 0; o.items.forEach(i => { const m = M.find(x => x.n == i.n); if (m) nc[m.id] = i.q; else miss++ });
+      if (!Object.keys(nc).length) return toast("Those dishes are not available right now");
+      cart = nc; menuView(); toast(miss ? "Added to cart. Some dishes are no longer available" : "Items added to your cart")
+    }
+    let payKey = null, utr = "";
+    function payBox(id, o) {
+      const e = $("#pay"); if (!e) return; if (o.status == "awaiting" || o.status == "rejected") { e.innerHTML = ""; payKey = null; return } const k = id + (o.pay || "none"); if (payKey === k) return; payKey = k;
+      if (o.pay == "received") { e.innerHTML = '<div class="card" style="border-color:var(--ok)"><b>Payment received ✓</b></div>'; return }
+      if (o.pay == "claimed") { e.innerHTML = '<div class="card"><b>Payment submitted</b><p class="hint">The cafe will confirm it shortly.</p></div>'; return }
+      if (!C.upi || o.payMethod == "cash") { e.innerHTML = '<div class="card"><b>Pay at the counter</b><p class="hint">Show your order number or coupon code at the counter.</p></div>'; return }
+      const link = `upi://pay?pa=${encodeURIComponent(C.upi)}&pn=${encodeURIComponent(C.name)}&am=${Number(o.total).toFixed(2)}&cu=INR&tn=${encodeURIComponent("Order " + o.no)}`;
+      e.innerHTML = `<div class="card" style="text-align:center"><h3>Pay ₹${o.total}</h3><p class="hint">Pay with any UPI app. The money goes straight to the cafe.</p><a class="btn acc big" href="${link.replace(/&/g, "&amp;")}">Pay with UPI app</a><p class="hint">On another device? Scan this QR with any UPI app.</p><div id="pq" style="background:#fff;padding:10px;display:inline-block;border-radius:10px"></div><p class="hint">UPI ID: ${esc(C.upi)}</p><hr style="border:0;border-top:1px solid var(--line)"><p class="hint">Already paid? Add your UTR / reference number (optional) and confirm.</p><input id="utr" placeholder="UTR / reference number (optional)" value="${esc(utr)}"><button data-paid="${id}">I have paid</button></div>`;
+      if (window.QRCode) new QRCode($("#pq"), { text: link, width: 180, height: 180 })
+    }
+    function showPay() {
+      view = "pay"; if (unsub) unsub(); const t = total(), items = M.filter(x => cart[x.id]);
+      const link = C.upi ? `upi://pay?pa=${encodeURIComponent(C.upi)}&pn=${encodeURIComponent(C.name)}&am=${t.toFixed(2)}&cu=INR&tn=${encodeURIComponent("Food order")}` : "";
+      A.innerHTML = hero() + `<div class="card" style="text-align:center"><h3>Pay ₹${t} to place your order</h3><p class="hint">Your order goes to the cafe only after you pay.</p><p style="text-align:left">${items.map(x => cart[x.id] + " × " + esc(x.n)).join("<br>")}</p>` +
+        (C.upi ? `<a class="btn acc big" href="${link.replace(/&/g, "&amp;")}">Pay with UPI app</a><p class="hint">Or scan this QR with any UPI app</p><div id="pq" style="background:#fff;padding:10px;display:inline-block;border-radius:10px"></div><p class="hint">UPI ID: ${esc(C.upi)}</p>` : `<p class="hint">Scan this QR with any UPI app and pay exactly ₹${t}</p><img src="${C.qrimg}" alt="Payment QR" style="width:220px;max-width:100%;background:#fff;padding:8px;border-radius:10px">`) +
+        `<hr style="border:0;border-top:1px solid var(--line)"><p class="hint">After paying, enter the 12-digit UTR / reference number shown in your UPI app.</p><input id="utr" inputmode="numeric" maxlength="12" placeholder="12-digit UTR number" value="${esc(utr)}"><input id="nm" placeholder="Your name (optional)" value="${esc(name)}"><button class="acc big" data-a="confirmpay" style="width:100%">I have paid ₹${t}, place order</button><button data-a="back" style="width:100%;margin-top:8px">Cancel</button></div>`;
+      if (C.upi && window.QRCode) new QRCode($("#pq"), { text: link, width: 190, height: 190 })
+    }
+    function rateBox(id, o) {
+      const e = $("#rate"); if (!e) return;
+      if (o.rating) { e.innerHTML = `<div class="card"><b>Thanks for your feedback!</b><br><span style="color:var(--acc);font-size:1.3rem">${"★".repeat(o.rating)}${"☆".repeat(5 - o.rating)}</span>${o.feedback ? `<p class="mut">${esc(o.feedback)}</p>` : ""}</div>`; return }
+      if (o.status != "ready" && o.status != "done") { e.innerHTML = ""; return }
+      e.innerHTML = `<div class="card"><h3>How was your order?</h3><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button class="${rt >= n ? "on" : ""}" data-star="${n}" aria-label="${n} star">★</button>`).join("")}</div><textarea id="fb" placeholder="Tell us more (optional)">${esc(fbText)}</textarea><button class="acc" data-send="${id}">Submit feedback</button></div>`
+    }
+    function showOrder(id) {
+      view = "order"; rt = 0; fbText = ""; payKey = null; utr = ""; if (unsub) unsub(); let prev;
+      A.innerHTML = hero() + '<div class="card" id="od">Loading…</div><div id="pay"></div><div id="rate"></div><div class="row"><button class="acc" id="ro">Reorder</button><button data-a="back">Back to menu</button></div>';
+      unsub = fs.onSnapshot(odoc(id), s => {
+        const o = s.data(), e = $("#od"); if (!o || !e) return; ORD[id] = o;
+        if (o.status == "awaiting") { e.innerHTML = `<h2>Payment sent ✓</h2><p>The cafe is checking your payment (UTR ${esc(o.utr)}). Your order starts as soon as it is confirmed. Please keep this page open.</p>${o.items.map(i => i.q + " × " + esc(i.n) + " — ₹" + i.q * i.p).join("<br>")}<p><b>Total ₹${o.total}</b> <span class="tag">${ST[o.status]}</span></p>`; prev = o.status; payBox(id, o); return }
+        if (o.status == "rejected") { e.innerHTML = `<h2>Payment not found</h2><p class="mut">The cafe could not find a payment of ₹${o.total} with UTR ${esc(o.utr || "")}. Please contact the cafe, or place the order again.</p>`; prev = o.status; payBox(id, o); return }
+        if (prev == "awaiting") toast("Payment confirmed! Your order has been placed");
+        e.innerHTML = `<h2>Order placed ✓</h2><div class="coupon"><span class="mut">Order ${esc(o.no)} · Coupon code</span><b>${esc(o.code)}</b></div>${o.items.map(i => i.q + " × " + esc(i.n) + " — ₹" + i.q * i.p).join("<br>")}<p><b>Total ₹${o.total}</b> <span class="tag">${ST[o.status]}</span></p>`;
+        payBox(id, o);
+        if (prev !== undefined && prev != "ready" && o.status == "ready") ding(); prev = o.status;
+        if (!$("#fb") || o.rating) rateBox(id, o); $("#ro").onclick = () => reorder(o)
+      })
+    }
+    async function showList() {
+      view = "list"; if (unsub) unsub(); A.innerHTML = hero() + '<h3 style="margin-bottom:8px">My orders</h3><div id="ol"></div><button data-a="back" style="width:100%">Back to menu</button>';
+      const rows = (await Promise.all(mine().map(id => fs.getDoc(odoc(id)).then(s => s.exists() ? { id, ...s.data() } : null).catch(() => null)))).filter(Boolean); rows.forEach(o => ORD[o.id] = o);
+      $("#ol").innerHTML = rows.length ? rows.map(o => `<div class="card" data-o="${o.id}" style="cursor:pointer"><b>${esc(o.no)}</b> <span class="tag">${ST[o.status]}</span><br><span class="mut">${o.items.length} items · ₹${o.total} · Coupon ${esc(o.code)}</span><div style="margin-top:8px"><button data-r="${o.id}">Reorder</button></div></div>`).join("") : '<div class="card mut">No orders yet.</div>'
+    }
+    document.addEventListener("click", async e => {
+      const el = e.target.closest("button,[data-o]"); if (!el) return; const d = el.dataset;
+      if (d.p) { cart[d.p] = (cart[d.p] || 0) + 1; drawList(); drawCart(); return } if (d.m) { if (cart[d.m]) cart[d.m]--; drawList(); drawCart(); return }
+      if (d.pm) { pm = d.pm; drawCart(); return }
+      if (d.vf) { fv = d.vf; drawList(); return } if (d.cf) { fc = d.cf; drawList(); return }
+      if (d.r) { const o = ORD[d.r]; if (o) reorder(o); return }
+      if (d.star) { rt = +d.star; document.querySelectorAll("#rate .stars button").forEach((b, i) => b.classList.toggle("on", i < rt)); return }
+      if (d.paid) { try { await fs.updateDoc(odoc(d.paid), { pay: "claimed", utr: utr.trim().slice(0, 30) }); toast("Payment submitted. The cafe will confirm it.") } catch (x) { toast("Could not submit payment") } return }
+      if (d.send) {
+        if (!rt) return toast("Please tap a star rating first");
+        try { await fs.updateDoc(odoc(d.send), { rating: rt, feedback: fbText.trim().slice(0, 300) }); toast("Thank you for your feedback!") } catch (x) { toast("Could not send feedback") } return
+      }
+      if (d.a == "back") { menuView(); return } if (d.a == "list") { showList(); return } if (d.o) { showOrder(d.o); return }
+      if (d.a == "confirmpay") {
+        if (!/^\d{12}$/.test(utr.trim())) return toast("Enter the 12-digit UTR number from your UPI app");
+        const items = M.filter(x => cart[x.id]).map(x => ({ n: x.n, p: x.p, q: cart[x.id] }));
+        try {
+          const r = await fs.addDoc(fs.collection(db, "cafes", cid, "orders"), { no: "#" + (Date.now() % 100000), code: "DNF-" + (1000 + Math.floor(Math.random() * 9000)), name: name.trim() || "Guest", items, total: total(), status: "awaiting", pay: "claimed", utr: utr.trim(), createdAt: fs.serverTimestamp() });
+          try { localStorage.setItem(KEY, JSON.stringify([r.id, ...mine()])) } catch (x) { } cart = {}; utr = ""; showOrder(r.id)
+        } catch (x) { toast("Could not send your order. Please try again.") } return
+      }
+      if (d.a == "place") {
+        if (!C.open) return toast("The cafe is closed right now"); if (payOn()) return showPay();
+        const items = M.filter(m => cart[m.id]).map(m => ({ n: m.n, p: m.p, q: cart[m.id] }));
+        const r = await fs.addDoc(fs.collection(db, "cafes", cid, "orders"), { no: "#" + (Date.now() % 100000), code: "DNF-" + (1000 + Math.floor(Math.random() * 9000)), name: name.trim() || "Guest", items, total: total(), status: "new", pay: "none", payMethod: C.upi ? pm : "cash", createdAt: fs.serverTimestamp() });
+        try { localStorage.setItem(KEY, JSON.stringify([r.id, ...mine()])) } catch (x) { } cart = {}; showOrder(r.id)
+      }
+    });
+    document.addEventListener("input", e => { if (e.target.id == "nm") name = e.target.value; if (e.target.id == "q") { q = e.target.value; drawList() } if (e.target.id == "fb") fbText = e.target.value; if (e.target.id == "utr") utr = e.target.value });
+  </script>
+</body>
+
+</html>
